@@ -1,0 +1,10 @@
+SELECT TOP (100) [ObjID]
+      ,[FieldID]
+      ,[RecordID]
+      ,[Date]
+      ,[CValue]
+      ,[UserName]
+      ,[hostname]
+      ,[created]
+  FROM [NL_DB].[dbo].[HISTORY]
+  
