@@ -1,0 +1,581 @@
+USE [NL_DB]
+GO
+/****** Object:  StoredProcedure [dbo].[spRpt_050]    Script Date: 01.10.2025 13:45:56 ******/
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+--ALTER     procedure [dbo].[spRpt_050]
+                --Состояние склада некондиции
+                declare
+                @BeginDate datetime = null -- комментарий для проверки!!
+--as
+begin
+                declare
+                               @WorkBeginDate datetime,
+                               @WorkEndDate datetime,
+                               @SaldoDate datetime,
+                               @DiffA int,
+                               @DiffB int,
+                               @Type tinyint,
+                               @Schet varchar(5),
+                               @result int,
+                               @errobj varchar(30),
+                               @errmsg varchar(255)
+                               ;
+                               
+                set nocount on;
+                               
+                set @errobj = 'spRpt_050'
+                set @errmsg = 'Состояние склада некондиции!'
+                
+                if user_id() != 1
+--            begin
+--                            insert into LogMessages (Date, UserName, Msg)
+--                            values(getdate(), suser_sname(), object_name(@@procid))
+--            end;
+                
+                --Проверяем наличие параметров
+                if @BeginDate is null set @BeginDate = getdate()
+                
+                set @Schet = '41.5'
+                
+                --Вычисление начального сальдо
+                                                 IF OBJECT_ID('tempdb..#BeginSaldo') IS NOT NULL
+BEGIN
+    DROP TABLE #BeginSaldo---#stats_ddl
+END  
+                
+                
+                create table #BeginSaldo
+                               (
+                               SID varchar(30),
+                               Quant numeric(10, 2)
+                               primary key clustered(SID)
+                               )
+                                               
+                                IF OBJECT_ID('tempdb..#BeginSaldoPR_D') IS NOT NULL
+BEGIN
+    DROP TABLE #BeginSaldoPR_D---#stats_ddl
+END   
+
+
+
+                create table #BeginSaldoPR_D
+                               (
+                               SID varchar(30),
+                               Quant numeric(10, 2)
+                               primary key clustered(SID)
+                               )
+                               
+                                                 IF OBJECT_ID('tempdb..#BeginSaldoPR_C') IS NOT NULL
+BEGIN
+    DROP TABLE #BeginSaldoPR_C---#stats_ddl
+END  
+                
+                create table #BeginSaldoPR_C
+                               (
+                               SID varchar(30),
+                               Quant numeric(10, 2)
+                               primary key clustered(SID)
+                               )
+                               
+                                                 IF OBJECT_ID('tempdb..#T1') IS NOT NULL
+BEGIN
+    DROP TABLE #T1---#stats_ddl
+END       
+                
+                
+                create table #T1
+                               (
+                               SID varchar(30) null,
+                               DIDExt varchar(30) null,
+                               DID varchar(30) null,
+                               Date datetime null
+                               )
+                               
+                                                 IF OBJECT_ID('tempdb..#Result') IS NOT NULL
+BEGIN
+    DROP TABLE #Result---#stats_ddl
+END       
+
+
+                create table #Result
+                               (
+                               ID int null,
+                               DOC030_DID varchar(30) null,
+                               UID numeric(20, 4) null,
+                               PartSID varchar(30) null,
+                               CategorySID varchar(30) null,
+                               SID varchar(30),
+                               Part varchar(255) null, 
+                               OrderByPart int null,
+                               Category varchar(255) null,
+                               OrderByCategory int null,
+                               Descr varchar(255) null,
+                               OrderByDescr int null,
+                               Quant numeric(10, 2),
+                               Date datetime null, 
+                               DIDExt varchar(30) null,
+                               Type tinyint null,
+                               TypeDescr varchar(100) null,
+                               Price numeric(20, 4) null
+                               primary key clustered(SID),
+                               unique (Quant, SID)
+                               )
+                               
+                                                               IF OBJECT_ID('tempdb..#Result1') IS NOT NULL
+BEGIN
+    DROP TABLE #Result1---#stats_ddl
+END       
+                
+                
+                
+                create table #Result1
+                               (
+                               ID int null,
+                               DOC030_DID varchar(30) null,
+                               UID numeric(20, 4) null,
+                               _ID int null,
+                               PartSID varchar(30) null,
+                               CategorySID varchar(30) null,
+                               SID varchar(30),
+                               Part varchar(255) null, 
+                               OrderByPart int null,
+                               Category varchar(255) null,
+                               OrderByCategory int null,
+                               Descr varchar(255) null,
+                               OrderByDescr int null,
+                               Quant numeric(10, 2),
+                               Date datetime null, 
+                               DIDExt varchar(255) null,
+                               Type varchar(255) null,
+                               TypeDescr varchar(512) null,
+                               Price numeric(20, 4) null,
+                               Manager varchar(100) null,
+                               SkladDescr varchar(255) null,
+                               SkladID tinyint null,
+                               PartOrderBy int null,
+                               CatOrderBy int null,
+                               OrderBy int null
+                               )
+                               
+                --Не менять!!!
+                set @BeginDate = '2010-10-25';
+                
+                --select @WorkBeginDate = max(Date) from PR_PERIODS where Date <= @BeginDate
+                --select @WorkEndDate = min(Date) from PR_PERIODS where Date > @BeginDate
+                set @WorkBeginDate = '2010-10-01';
+                set @WorkEndDate = '2010-10-26';
+                
+                /*select 
+                               @DiffA = datediff(dd, @WorkBeginDate, @BeginDate),
+                               @DiffB = datediff(dd, @BeginDate, @WorkEndDate)
+                if (@DiffB is null) or (@DiffA < @DiffB)*/
+                begin
+                               --Вариант с начала периода
+                               select 
+                                               @WorkBeginDate = @WorkBeginDate,
+                                               @WorkEndDate = @BeginDate,
+                                               @SaldoDate = @WorkBeginDate,
+                                               @Type = 1
+                end
+                /*else
+                begin
+                               --Вариант с конца периода
+                               select 
+                                               @WorkBeginDate = @BeginDate,
+                                               @WorkEndDate = @WorkEndDate,
+                                               @SaldoDate = @WorkEndDate,
+                                               @Type = 2
+                end*/
+                
+                insert into #BeginSaldo
+                select SID1, sum(Quantity)
+                from PR_SALDO as a (nolock)
+                where a.Date = @SaldoDate
+                               and a.Schet = @Schet
+                group by Schet, SID1
+                
+                --Проводки дебет
+                insert into #BeginSaldoPR_D
+                select t.SID, sum(t.Q) as Q
+                from 
+                (
+                select DSID1 as SID, sum(Quantity) as Q
+                from PR as a with (nolock, index(IX_PR_DSchet))
+                               inner join DOC000 as b (nolock) on (a.DocID = b.DID)
+                where a.Date >= @WorkBeginDate and b.created < @WorkEndDate
+                               and a.DSchet = @Schet
+                group by DSchet, DSID1
+                union all
+                select DSID1, sum(Quantity)
+                from PR as a with (nolock, index(IX_PR_DSchet))
+                               inner join DOC000_DEL as b (nolock) on (a.DocID = b.DID)
+                where a.Date >= @WorkBeginDate and b.created < @WorkEndDate
+                               and a.DSchet = @Schet
+                group by DSchet, DSID1
+                ) as t
+                group by t.SID
+                option (maxdop 1, loop join);
+                
+                --Проводки кредит
+                insert into #BeginSaldoPR_C
+                select t.SID, sum(t.Q) as Q
+                from 
+                (
+                select CSID1 as SID, sum(Quantity) as Q
+                from PR as a with (nolock, index(IX_PR_CSchet))
+                               inner join DOC000 as b (nolock) on (a.DocID = b.DID)
+                where a.Date >= @WorkBeginDate and b.created < @WorkEndDate
+                               and a.CSchet = @Schet
+                group by CSchet, CSID1
+                union all
+                select CSID1, sum(Quantity)
+                from PR as a with (nolock, index(IX_PR_CSchet))
+                               inner join DOC000_DEL as b (nolock) on (a.DocID = b.DID)
+                where a.Date >= @WorkBeginDate and b.created < @WorkEndDate
+                               and a.CSchet = @Schet
+                group by CSchet, CSID1
+                ) as t
+                group by t.SID
+                option (maxdop 1, loop join);
+                
+
+                --Заполнение таблицы счетов 
+                insert into #Result (SID, Quant)
+                select SID, 0
+                from #BeginSaldo
+                union
+                select SID, 0
+                from #BeginSaldoPR_D
+                union
+                select SID, 0
+                from #BeginSaldoPR_C
+                
+                --Обновление начального сальдо
+                update u set u.Quant = a.Quant
+                from #Result u, #BeginSaldo a
+                where u.SID = a.SID
+                
+                if @Type = 1
+                begin
+                               --С начала периода
+                               update u set u.Quant = u.Quant + a.Quant
+                               from #Result u, #BeginSaldoPR_D a
+                               where u.SID = a.SID
+                               
+                               update u set u.Quant = u.Quant - a.Quant
+                               from #Result u, #BeginSaldoPR_C a
+                               where u.SID = a.SID
+                end
+                else
+                begin
+                               --С конца периода
+                               update u set u.Quant = u.Quant - a.Quant
+                               from #Result u, #BeginSaldoPR_D a
+                               where u.SID = a.SID
+                               
+                               update u set u.Quant = u.Quant + a.Quant
+                               from #Result u, #BeginSaldoPR_C a
+                               where u.SID = a.SID
+                end
+                
+                --Удаление нулевых строк
+                delete from #Result where Quant = 0
+                
+                insert into #T1 (DIDExt, DID, SID, Date)
+                select d.DIDExt, d.DID, a.DSID1, d.DDate
+                from #Result as b 
+                               inner join PR as a (nolock) on (a.DSchet = @Schet and a.CSchet = '41.1' and a.DSID1 = b.SID)
+                               inner join DOC000 as d (nolock) on (a.DocID = d.DID)
+                where a.Date = (select top 1 c.Date from PR as c (nolock) 
+                               where c.DSchet = @Schet and c.CSchet = '41.1' and c.Date < @WorkEndDate and c.DSID1 = b.SID
+                               order by c.Date desc)
+                group by d.DIDExt, d.DID, a.DSID1, d.DDate
+                option (maxdop 1);
+                
+                update u set
+                               DOC030_DID = b.DID,
+                               DIDExt = b.DIDExt,          
+                               Date = b.Date,
+                               Type = a.P2,
+                               TypeDescr = c.Descr
+                from #Result as u
+                               inner join #T1 as b on (u.SID = b.SID)
+                               left outer join DOC030H as a (nolock) on (b.DID = a.DID)
+                               left outer join DOC030T as a1 (nolock) on (a.DID = a1.DID and a.VersionID = a1.VersionID and a1.VersionID = 0 and u.SID = a1.SID)
+                               left outer join S00 as c (nolock) on (a.SID = c.SID)
+                where a.VersionID = 0
+                                                               
+                --Товары
+                update u set u.UID = a.UID, u.ID = a.ID, 
+                               u.Descr = a.Descr, u.OrderByDescr = a.OrderBy,
+                               Price = a.P8 * u.Quant
+                from #Result u, S02 a
+                where u.SID = a.SID
+                
+                update u set u.Descr = a.Descr, u.OrderByDescr = a.OrderBy, 
+                               u.CategorySID = a.ParentSID
+                from #Result u, S02 a
+                where u.SID = a.SID
+                
+                update u set u.Category = a.Descr, u.OrderByCategory = a.OrderBy, 
+                               u.PartSID = a.ParentSID
+                from #Result u, S02 a
+                where u.CategorySID = a.SID
+                
+                update u set u.Part = a.Descr, u.OrderByPart = a.OrderBy
+                from #Result u, S02 a
+                where u.PartSID = a.SID
+                
+                insert into #Result1 (ID, DOC030_DID, UID, _ID, SID, Part, Category, Descr, Quant, Date, DIDExt, Type, TypeDescr, Price,
+                               Manager, SkladDescr, SkladID, PartOrderBy, CatOrderBy, OrderBy)
+                select a.ID,
+                               a.DOC030_DID,
+                               a.UID as UID, a.UID as ID_, 
+                               a.SID, a.Part, a.Category,
+                               a.Descr,  a.Quant, a.Date, a.DIDExt,
+                               /*case a.Type when 2 then 'Филиал' when 1 then 'Поставщик' when 0 then 'Склад'
+                                               when 3 then 'Прочее'
+                                               when 4 then 'Доставка' when 5 then 'Возврат клиенту' else '' end as Type,*/
+                               p2.Descr as Type,
+                               a.TypeDescr,
+                               a.Price,
+                               c.Descr as Manager,
+                               s.Descr as SkladDescr,
+                               s.ID as SkladID,
+                               a.OrderByPart as PartOrderBy,
+                               b1.OrderBy as CatOrderBy,
+                               b.OrderBy as OrderBy
+                from #Result as a
+                               inner join S02 as b (nolock) on (a.SID = b.SID)
+                               left outer join dbo.tfListValues('DOC030H', 'P2') as p2 on (a.Type = p2.ID)
+                               left outer join S02 as b1 (nolock) on (b.ParentSID = b1.SID)
+                               left outer join dbo.tfListValues('S02', 'P22_Cat') as s on (b1.P22 = s.ID) 
+                               left outer join S03 as c (nolock) on (b.P13 = c.SID)
+                
+                union all
+                
+                select 
+                               -1 as ID,
+                               a.DID as DOC030_DID,
+                               b.UID,
+                               b.UID as _ID,
+                               b.SID,
+                               b2.Descr as Part,
+                               b1.Descr as Category,
+                               b.Descr as Descr, isnull(a.Quantity, 0) - isnull(t.Quantity, 0) as Quant,
+                               case when a.DDate < @WorkEndDate then (select top 1 x.Date from #T1 as x where x.SID = b.SID) else a.DDate end as Date,
+                               case when a.DDate < @WorkEndDate then (select top 1 x.DIDExt from #T1 as x where x.SID = b.SID) else a.DIDExt end as DIDExt,
+                               p2.Descr as Type,
+                               concat(c1.Descr, char(10) + nullif(a.Comment, '')) as TypeDescr,
+                               a.Price,
+                               c.Descr as Manager,
+                               s.Descr as SkladDescr,
+                               s.ID as SkladID,
+                               b2.OrderBy as PartOrderBy,
+                               b1.OrderBy as CatOrderBy,
+                               b.OrderBy as OrderBy
+                from
+                (
+                select
+                               a.DDate,
+                               a.DID,
+                               concat(a.DIDExt, char(10) + nullif(us.Descr, '')) as DIDExt,
+                               a.DGroup,
+                               a.P1,
+                               a.P2,
+                               b.SID,
+                               a.SID as H_SID,
+                               sum(case when a.DDate >= @WorkEndDate then b.Quantity else 0 end) as Quantity,
+                               max(b.Price) as Price,
+                               a.Comment
+                from DOC030H as a (nolock)
+                               inner join DOC000 as a1 (nolock) on (a.DID = a1.DID)
+                               outer apply
+                               (
+                               select top 1 x1.Descr
+                               from USERS as x (nolock)
+                                               inner join S03 as x1 (nolock) on (x.P1 = x1.SID)
+                               where x.User_ID = a1.creater
+                               ) as us
+                               inner join DOC030T as b (nolock) on (a.DID = b.DID and a.VersionID = b.VersionID)
+                where a.VersionID = 0 and a.P1 = 0 and a.WasPr = 1
+                group by a.DID, a.DDate, b.SID, a.DGroup, a.DIDExt, us.Descr, a.P1, a.P2, a.SID, a.Comment
+                ) as a
+                               left outer join dbo.tfListValues('DOC030H', 'P2') as p2 on (a.P2 = p2.ID)
+                               left outer join
+                               (
+                               select t.DGroup, t.SID, sum(t.Quantity) as Quantity
+                               from
+                               (
+                               select a.DGroup, a.DID, b.SID, b.Quantity as Quantity
+                               from DOC020H as a (nolock)
+                                               inner join DOC020T as b (nolock) on (a.DID = b.DID and a.VersionID = b.VersionID)
+                               where b.VersionID = 0 and a.DDate >= @WorkEndDate and a.WasPr = 1
+                               union all
+                               select a.DGroup, a.DID, b.SID, b.Quantity as Quantity
+                               from DOC030H as a (nolock)
+                                               inner join DOC030T as b (nolock) on (a.DID = b.DID and a.VersionID = b.VersionID)
+                               where b.VersionID = 0 and a.DDate >= @WorkEndDate and a.P1 = 1 and a.WasPr = 1
+                               --union all
+                               --select a.DGroup, a.DID, b.SID, b.Quantity as Quantity
+                               --from DOC073H as a (nolock)
+                               --             inner join DOC073T as b (nolock) on (a.DID = b.DID and a.VersionID = b.VersionID)
+                               --where b.VersionID = 0
+--                            union all
+--                            select a.DGroup, a.DID, b.SID, b.Quantity as Quantity
+--                            from DOC022H as a (nolock)
+--                                            inner join DOC022T as b (nolock) on (a.DID = b.DID and a.VersionID = b.VersionID)
+--                            where b.VersionID = 0 and a.DDate >= @WorkEndDate
+                               union all
+                               select a.DGroup, a.DID, b.SID, b.Quantity as Quantity
+                               from DOC140H as a (nolock)
+                                               inner join DOC140T as b (nolock) on (a.DID = b.DID and a.VersionID = b.VersionID)
+                               where b.VersionID = 0 and a.DDate >= @WorkEndDate and a.WasPr = 1
+                               ) as t
+                               group by t.DGroup, t.SID
+                               ) as t on (a.DGroup = t.DGroup and a.SID = t.SID)
+                               inner join S02 as b (nolock) on (a.SID = b.SID)
+                               left outer join S02 as b1 (nolock) on (b.ParentSID = b1.SID)
+                               left outer join S02 as b2 (nolock) on (b1.ParentSID = b2.SID)
+                               left outer join dbo.tfListValues('S02', 'P22_Cat') as s on (b1.P22 = s.ID) 
+                               left outer join S03 as c (nolock) on (b.P13 = c.SID)
+                               left outer join S00 as c1 (nolock) on (a.H_SID = c1.SID)
+                where a.P1 = 0 and isnull(a.Quantity, 0) != isnull(t.Quantity, 0)
+                order by 16, 17, 18, 19;
+                
+                
+                select
+                               max(a.ID) as ID,
+
+                               (select sum(x.Quantity) from DOC030T as x with (nolock)
+                                               where x.DID = max(a.DOC030_DID) and x.VersionID = 0
+                                                               and x.SID = a.SID) as DOC030_Quant,
+                               a.UID,
+                               a._ID,
+                               a.SID,
+                               a.Part,
+                               a.Category,
+                               a.Descr,
+                               sum(a.Quant) as Quant,
+                               a.Date,
+                               a.DIDExt,
+                               max(a.Type) as Type,
+                               max(a.TypeDescr) as TypeDescr,
+                               max(a.Price) as Price,
+                               a.Manager,
+                               a.SkladDescr,
+                               a.SkladID,
+                               a.PartOrderBy,
+                               a.CatOrderBy,
+                               a.OrderBy,
+                               a.sort,
+                               round(sum(a.Quant) * [dbo].[fnS02_VolumeBySID](a.SID), 2) as Volume
+                from
+                (
+                select 
+                               a.ID,
+                               a.DOC030_DID,
+                               a.UID,
+                               a._ID,
+                               a.SID,
+                               a.Part,
+                               a.Category,
+                               a.Descr,
+                               a.Quant,
+                               a.Date,
+                               a.DIDExt,
+                               a.Type,
+                               a.TypeDescr,
+                               a.Price,
+                               a.Manager,
+                               a.SkladDescr,
+                               a.SkladID,
+                               a.PartOrderBy,
+                               a.CatOrderBy,
+                               a.OrderBy,
+                               0 as sort
+                from #Result1 as a
+                union all
+                select
+                               0 as ID,
+                               cast(null as varchar(30)) as DOC030_DID,
+                               b.UID,
+                               b.UID as _ID,
+                               t.SID,
+                               b2.Descr as Part,
+                               b1.Descr as Category,
+                               b.Descr as Descr,
+                               t.Quant, null as Date,
+                               null as DIDExt,
+                               null as Type,
+                               c1.Descr as TypeDescr,
+                               t.Price,
+                               c.Descr as Manager,
+                               s.Descr as SkladDescr,
+                               s.ID as SkladID,
+                               b2.OrderBy as PartOrderBy,
+                               b1.OrderBy as CatOrderBy,
+                               b.OrderBy as OrderBy,
+                               1 as sort
+                from
+                (
+                select t.SID, sum(t.Quant) as Quant, max(t.Price) as Price
+                from 
+                (
+                select t.SID, sum(t.Quant) as Quant, max(t.Price) as Price
+                from
+                (
+                select a.SID1 as SID, sum(a.Quantity) as Quant, max(a.Summa / nullif(a.Quantity, 0)) as Price
+                from PR_SALDOEND as a
+                where a.Schet = @Schet
+                group by a.SID1
+                having sum(a.Quantity) != 0
+                ) as t
+                group by t.SID
+                union all
+                select a.SID, - sum(a.Quant) as Quant, max(a.Price) as Price
+                from #Result1 as a
+                group by a.SID
+                ) as t
+                group by t.SID
+                having sum(t.Quant) != 0
+                ) as t
+                               inner join S02 as b (nolock) on (t.SID = b.SID)
+                               left outer join S02 as b1 (nolock) on (b.ParentSID = b1.SID)
+                               left outer join S02 as b2 (nolock) on (b1.ParentSID = b2.SID)
+                               left outer join dbo.tfListValues('S02', 'P22_Cat') as s on (b1.P22 = s.ID) 
+                                left outer join S03 as c (nolock) on (b.P13 = c.SID)
+                               left outer join S00 as c1 (nolock) on (t.SID = c1.SID)
+                ) as a
+                               inner join S02 as x (nolock) on (x.SID = a.SID)
+                group by 
+                               a.UID,
+                               a._ID, a.SID, a.Part, a.Category,
+                               a.Descr,
+                               a.Date, a.DIDExt,
+                               a.Manager,
+                               a.SkladDescr,
+                               a.SkladID,
+                               a.PartOrderBy,
+                               a.CatOrderBy,
+                               a.OrderBy,
+                               a.sort
+                having sum(a.Quant) != 0
+                order by
+                               a.sort,
+                               a.SkladID,
+                               a.PartOrderBy,
+                               a.CatOrderBy,
+                               a.OrderBy;
+                
+--success:
+--            return (0)
+--error:
+--            raiserror(50001, 11, 1, @errobj, @errmsg)
+--            return (-6);
+end;
+
+
